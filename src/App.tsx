@@ -1,12 +1,10 @@
 import { useState } from 'react'
 import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react'
-import { CareSection } from './components/CareSection'
+import { ChaptersSection } from './components/ChaptersSection'
 import { FloatingStickers } from './components/FloatingStickers'
-import { HeroSection } from './components/HeroSection'
 import { IntroGate } from './components/IntroGate'
-import { MusicPlayer } from './components/MusicPlayer'
-import { PhotoGallery } from './components/PhotoGallery'
-import { UsMetrics } from './components/UsMetrics'
+import { ProfileHero } from './components/ProfileHero'
+import { Scene3DBackground } from './components/Scene3DBackground'
 
 export function App() {
   const [opened, setOpened] = useState(false)
@@ -19,6 +17,8 @@ export function App() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-[#09060d] cute-grid-bg">
+      <Scene3DBackground />
+
       <AnimatePresence>
         {!opened && <IntroGate onOpen={() => setOpened(true)} />}
       </AnimatePresence>
@@ -34,13 +34,11 @@ export function App() {
         <motion.main
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: 0.6 }}
+          transition={{ duration: 0.55 }}
+          className="relative z-10 flex min-h-screen flex-col items-center"
         >
-          <HeroSection />
-          <MusicPlayer />
-          <UsMetrics />
-          <PhotoGallery />
-          <CareSection />
+          <ProfileHero />
+          <ChaptersSection />
         </motion.main>
       )}
     </div>
