@@ -1,108 +1,136 @@
-class EmotrapMusicEngine {
-  private ctx: AudioContext | null = null
-  private timerId: number | null = null
+const START_TIME_SECONDS = 21
+const TARGET_VOLUME = 0.85
+const FADE_IN_MS = 1800
+const FADE_OUT_MS = 700
+const END_FADE_WINDOW_SEC = 2.5
+
+class TrackMusicEngine {
+  private audio: HTMLAudioElement | null = null
   private playing = false
-  private step = 0
+  private fadeRaf: number | null = null
+  private initialized = false
+  private fadingEnd = false
 
-  private readonly chords: number[][] = [
-    [220.0, 261.63, 329.63, 415.3],
-    [174.61, 220.0, 261.63, 349.23],
-    [196.0, 246.94, 293.66, 392.0],
-    [164.81, 196.0, 246.94, 329.63],
-  ]
+  private ensureAudio() {
+    if (this.audio) return this.audio
 
-  private readonly melody: number[] = [
-    659.25, 523.25, 493.88, 440.0,
-    523.25, 440.0, 392.0, 329.63,
-  ]
+    const audio = new Audio('./music.mp3')
+    audio.preload = 'auto'
+
+    audio.addEventListener('timeupdate', () => {
+      if (!this.playing || !audio.duration || Number.isNaN(audio.duration)) return
+
+      const remaining = audio.duration - audio.currentTime
+      if (remaining <= END_FADE_WINDOW_SEC && !this.fadingEnd) {
+        this.fadingEnd = true
+        this.fadeTo(0, Math.max(400, remaining * 1000))
+      }
+    })
+
+    audio.addEventListener('ended', () => {
+      if (!this.playing) return
+      this.fadingEnd = false
+      audio.currentTime = START_TIME_SECONDS
+      this.setVolumeSafe(0)
+      void audio.play().then(() => {
+        this.fadeTo(TARGET_VOLUME, FADE_IN_MS)
+      })
+    })
+
+    this.audio = audio
+    return audio
+  }
+
+  private setVolumeSafe(val: number) {
+    if (!this.audio) return
+    try {
+      this.audio.volume = Math.max(0, Math.min(1, val))
+    } catch {
+      // Ignore on browsers where volume is read-only
+    }
+  }
+
+  private cancelFade() {
+    if (this.fadeRaf !== null) {
+      cancelAnimationFrame(this.fadeRaf)
+      this.fadeRaf = null
+    }
+  }
+
+  private fadeTo(target: number, durationMs: number, onDone?: () => void) {
+    const audio = this.audio
+    if (!audio) return
+    this.cancelFade()
+
+    const startVol = audio.volume
+    const startTime = performance.now()
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime
+      const progress = Math.min(1, elapsed / durationMs)
+      const eased = 1 - Math.pow(1 - progress, 2)
+      this.setVolumeSafe(startVol + (target - startVol) * eased)
+
+      if (progress < 1) {
+        this.fadeRaf = requestAnimationFrame(tick)
+      } else {
+        this.fadeRaf = null
+        onDone?.()
+      }
+    }
+
+    this.fadeRaf = requestAnimationFrame(tick)
+  }
+
+  preload() {
+    const audio = this.ensureAudio()
+    if (audio.readyState === 0) {
+      audio.load()
+    }
+  }
 
   start() {
+    const audio = this.ensureAudio()
     if (this.playing) return
 
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-      this.ctx = new AudioCtx()
-    }
-
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume()
-    }
-
     this.playing = true
-    this.step = 0
-    this.triggerStep()
+    this.fadingEnd = false
+    this.setVolumeSafe(0)
 
-    this.timerId = window.setInterval(() => {
-      this.step = (this.step + 1) % 8
-      this.triggerStep()
-    }, 1100)
+    const seekAndFade = () => {
+      if (!this.initialized || audio.currentTime < START_TIME_SECONDS) {
+        audio.currentTime = START_TIME_SECONDS
+        this.initialized = true
+      }
+      this.fadeTo(TARGET_VOLUME, FADE_IN_MS)
+    }
+
+    if (audio.readyState >= 1) {
+      seekAndFade()
+    } else {
+      audio.addEventListener('loadedmetadata', seekAndFade, { once: true })
+    }
+
+    void audio.play().catch(() => {
+      this.playing = false
+    })
   }
 
   pause() {
+    const audio = this.audio
+    if (!audio || !this.playing) return
+
     this.playing = false
-    if (this.timerId !== null) {
-      window.clearInterval(this.timerId)
-      this.timerId = null
-    }
+    this.fadeTo(0, FADE_OUT_MS, () => {
+      if (!this.playing) {
+        audio.pause()
+      }
+    })
   }
 
   isPlaying() {
     return this.playing
   }
-
-  private triggerStep() {
-    const ctx = this.ctx
-    if (!ctx || !this.playing) return
-
-    const now = ctx.currentTime
-
-    if (this.step % 2 === 0) {
-      const chordIndex = (this.step / 2) % this.chords.length
-      const chord = this.chords[chordIndex]
-
-      const padGain = ctx.createGain()
-      padGain.gain.setValueAtTime(0.001, now)
-      padGain.gain.exponentialRampToValueAtTime(0.045, now + 0.45)
-      padGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.15)
-      padGain.connect(ctx.destination)
-
-      chord.forEach((freq) => {
-        const osc = ctx.createOscillator()
-        osc.type = 'triangle'
-        osc.frequency.setValueAtTime(freq, now)
-        osc.connect(padGain)
-        osc.start(now)
-        osc.stop(now + 2.2)
-      })
-
-      const subOsc = ctx.createOscillator()
-      const subGain = ctx.createGain()
-      subOsc.type = 'sine'
-      subOsc.frequency.setValueAtTime(chord[0] / 2, now)
-      subGain.gain.setValueAtTime(0.001, now)
-      subGain.gain.exponentialRampToValueAtTime(0.07, now + 0.08)
-      subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.4)
-      subOsc.connect(subGain)
-      subGain.connect(ctx.destination)
-      subOsc.start(now)
-      subOsc.stop(now + 1.45)
-    }
-
-    const bellFreq = this.melody[this.step % this.melody.length]
-    const bellOsc = ctx.createOscillator()
-    const bellGain = ctx.createGain()
-    bellOsc.type = 'sine'
-    bellOsc.frequency.setValueAtTime(bellFreq, now)
-    bellGain.gain.setValueAtTime(0.001, now)
-    bellGain.gain.exponentialRampToValueAtTime(0.028, now + 0.04)
-    bellGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.95)
-    bellOsc.connect(bellGain)
-    bellGain.connect(ctx.destination)
-    bellOsc.start(now)
-    bellOsc.stop(now + 1.0)
-  }
 }
 
-export const musicEngine = new EmotrapMusicEngine()
+export const musicEngine = new TrackMusicEngine()

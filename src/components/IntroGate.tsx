@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import confetti from 'canvas-confetti'
 import { Heart } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -9,6 +10,9 @@ interface IntroGateProps {
 }
 
 export function IntroGate({ onOpen }: IntroGateProps) {
+  useEffect(() => {
+    musicEngine.preload()
+  }, [])
   const handleUnlock = () => {
     musicEngine.start()
     confetti({
